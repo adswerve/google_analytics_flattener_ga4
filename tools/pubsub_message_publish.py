@@ -3,10 +3,10 @@ import os
 import json
 
 from  tests.test_base import BaseUnitTest
-os.environ["GOOGLE_APPLICATION_CREDENTIALS"] = "./credentials/YOUR_GCP_PROJECT_ID.json"
-os.environ["GOOGLE_APPLICATION_CREDENTIALS"] = "c:\\auth_keys\\YOUR_GCP_PROJECT_ID.json"
-topic_name = "dev-gaflat-topic"
-project_id = "YOUR_GCP_PROJECT_ID"
+os.environ["GOOGLE_APPLICATION_CREDENTIALS"] = "./credentials/YOUR_GCP_PROJECT_ID.json"  #mac
+os.environ["GOOGLE_APPLICATION_CREDENTIALS"] = "c:\\auth_keys\\YOUR_GCP_PROJECT_ID.json" #windows
+topic_name = "<your gcp project>"
+project_id = "<your gcp project>"
 dataset_id = BaseUnitTest.DATASET
 date_shard = BaseUnitTest.DATE
 
