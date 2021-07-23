@@ -12,7 +12,7 @@ from google.cloud import bigquery
 ''' Configuration Section Start '''
 '''*****************************'''
 my_project_id = 'YOUR_GCP_PROJECT_ID'
-my_dataset_id = '24973611'
+my_dataset_id = 'analytics_222460912'
 '''*****************************'''
 '''  Configuration Section End  '''
 '''*****************************'''

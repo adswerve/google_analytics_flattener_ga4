@@ -12,11 +12,11 @@ from tests.test_base import BaseUnitTest
 '''*****************************'''
 topic_id =  "ga-flattener-deployment-topic"  # pubsub topic your cloud function is subscribed to Example: [Deployment Name]-topic
 project_id = "YOUR_GCP_PROJECT_ID"  # GCP project ID, example:  [PROJECT_ID]
-dry_run = True   # set to False to Backfill.  Setting to True will not pubish any messages to pubsub, but simply show what would have been published.
+dry_run = False   # set to False to Backfill.  Setting to True will not pubish any messages to pubsub, but simply show what would have been published.
 # Desired dates to backfill, both start and end are inclusive
-backfill_range_start = datetime.datetime(2021, 7, 14)
+backfill_range_start = datetime.datetime(2021, 7, 13)
 backfill_range_end = datetime.datetime(2021, 7, 14)  # datetime.datetime.today()
-datasets_to_backfill = ["24973611"]     #GA Views to backfill, "24973611"
+datasets_to_backfill = ["analytics_222460912"]     #GA Views to backfill, "analytics_222460912"
 '''*****************************'''
 '''  Configuration Section End  '''
 '''*****************************'''
