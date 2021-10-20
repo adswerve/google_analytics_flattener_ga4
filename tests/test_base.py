@@ -1,7 +1,7 @@
 import unittest
 import os
 from dm_helper import GaFlattenerDeploymentConfiguration
-
+import sys
 
 class Context(object):
     def __init__(self):
@@ -10,7 +10,7 @@ class Context(object):
             "deployment": "ga-flattener-deployment"
             , "project": "YOUR_GCP_PROJECT_ID"
             , "current_time": 1626736965
-            , "project_number": "123456789012"
+            , "project_number": "86260628829"
             , "username": "analytics-help@adswerve.com"
             , "name": "resource_name"
             , "type": "dmt_resource_type.py"}
@@ -21,7 +21,7 @@ class Context(object):
 class BaseUnitTest(unittest.TestCase):
     DATASET = 'analytics_222460912'       #specific to your project
     TABLE_TYPE = 'events'  #or events_intraday
-    DATE = '20210720'           #any historical date will suffice if that date shard exists in GA_SESSIONS_YYYYMMDD
+    DATE = '20211018'           #any historical date will suffice if that date shard exists in GA_SESSIONS_YYYYMMDD
 
     def setUp(self):
         context = Context()
@@ -31,5 +31,7 @@ class BaseUnitTest(unittest.TestCase):
             os.environ[key] = value
         # this is needed for GitHub CI/CD
         # you can comment this out for local unit testing and auth with gcloud auth application-default login
-        os.environ["GOOGLE_APPLICATION_CREDENTIALS"] = os.path.normpath(
-                os.path.join(os.path.dirname(__file__), "..", "sandbox", "sa.json"))
+        if sys.platform.startswith('linux'): # if we're on a GitHub CI/CD VM
+            os.environ["GOOGLE_APPLICATION_CREDENTIALS"] = os.path.normpath(
+                    os.path.join(os.path.dirname(__file__), "..", "sandbox", "sa.json"))
+            # otherwise, it will use a local path to application_default_credentials.json
