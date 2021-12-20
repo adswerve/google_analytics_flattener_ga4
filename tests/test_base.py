@@ -28,7 +28,7 @@ class Context(object):
                 "deployment": "ga-flattener-deployment"
                 , "project": "YOUR_GCP_PROJECT_ID"
                 , "current_time": 1626736965
-                , "project_number": "86260628829"
+                , "project_number": "522429634784"
                 , "username": "analytics-help@adswerve.com"
                 , "name": "resource_name"
                 , "type": "dmt_resource_type.py"
