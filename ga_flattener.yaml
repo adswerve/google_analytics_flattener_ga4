@@ -46,7 +46,7 @@ resources:
     codeBucket: 123456789012-function-code-staging-ga4-flattener
     triggerType: pubsub
     location: us-east1
-    timeout: 60s
+    timeout: 540s
     runtime: python37
     availableMemoryMb: 8192
     entryPoint: flatten_ga_data
