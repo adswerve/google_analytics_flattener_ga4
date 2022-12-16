@@ -61,4 +61,5 @@ class TestCFFlattenMethods(BaseUnitTest):
         # TODO: test intraday flattening
 
     def tearDown(self):
-        self.delete_all_flat_tables_from_dataset()
+        pass
+        # self.delete_all_flat_tables_from_dataset()
