@@ -15,7 +15,7 @@ class Context(object):
         # TODO: I put dataset, table_type and date under context env var, but probably they don't really belong here(?)
         if sys.platform.startswith('linux'):  # if we're on a GitHub CI/CD VM
             self.env = {
-                "deployment": "ga-flattener-deployment"
+                "deployment": "ga4-flattener-deployment"
                 , "project": "YOUR_GCP_PROJECT_ID"
                 , "current_time": 1626736965
                 , "project_number": "123456789012"
@@ -32,7 +32,7 @@ class Context(object):
             }
         else:  # if we are testing locally
             self.env = {
-                "deployment": "ga-flattener-deployment"
+                "deployment": "ga4-flattener-deployment"
                 , "project": "YOUR_GCP_PROJECT_ID"
                 , "current_time": 1626736965
                 , "project_number": "123456789012"
