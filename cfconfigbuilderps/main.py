@@ -1,6 +1,5 @@
 from google.cloud import bigquery
 from google.cloud import storage
-import tempfile
 import json
 import os
 import logging
@@ -17,10 +16,10 @@ class FlattenerDatasetConfigStorage(object):
         bucket = storage_client.bucket(self.bucket_name)
         blob = bucket.blob(os.environ["CONFIG_FILENAME"])
 
-        filepath = os.path.join(tempfile.gettempdir(), "tmp.json")
-        with open(filepath, "w") as f:
-            f.write(json.dumps(config))
-        blob.upload_from_filename(filepath)
+        blob.upload_from_string(
+            json.dumps(config),
+            content_type="application/json",
+        )
 
 
 class FlattenerDatasetConfig(object):
@@ -102,7 +101,7 @@ FROM (
         Args:
             json_config:
                 {
-                  "analytics_222460912": {
+                  "analytics_123456789": {
                     "tables_to_flatten": [
                       "events",
                       "event_params",
@@ -115,7 +114,7 @@ FROM (
         Returns:
             json_config:
                 {
-                  "analytics_222460912": {
+                  "analytics_123456789": {
                     "tables_to_flatten": [
                       "events",
                       "event_params",
@@ -150,7 +149,7 @@ FROM (
 
             json_config:
                 {
-                  "analytics_222460912": {
+                  "analytics_123456789": {
                     "tables_to_flatten": [
                       "events",
                       "event_params",
@@ -169,7 +168,7 @@ FROM (
         Returns:
             json_config:
                 {
-                  "analytics_222460912": {
+                  "analytics_123456789": {
                     "tables_to_flatten": [
                       "events",
                       "event_params",

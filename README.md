@@ -322,7 +322,7 @@ Example 1 - default config
 
 ```
 {
-  "analytics_222460912": {
+  "analytics_123456789": {
     "tables_to_flatten": [
       "events",
       "event_params",
@@ -350,7 +350,7 @@ Example 2 - excluding tables from flattening.
 
  ```
 {
-  "analytics_222460912": {
+  "analytics_123456789": {
     "tables_to_flatten": [
       "events",
       "event_params"
@@ -374,7 +374,7 @@ Example 3 - adding more datasets, intraday flattening and partitioned output.
 
  ```
 {
-  "analytics_222460912": {
+  "analytics_987654321": {
     "tables_to_flatten": [
       "events",
       "event_params",

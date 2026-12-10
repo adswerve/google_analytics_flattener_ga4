@@ -18,14 +18,14 @@ c = Context()
 ''' Configuration Section Start '''
 '''*****************************'''
 topic_id = "ga4-flattener-deployment-topic-intraday"  # pubsub topic your cloud function is subscribed to Example: [Deployment Name]-topic
-project_id = "YOUR_GCP_PROJECT_ID"  # GCP project ID, example:  [PROJECT_ID]
+project_id = "your-gcp-project-id"  # GCP project ID, example: [PROJECT_ID]
 project_number = "123456789012"
-dataset_id = "analytics_222460912"
+dataset_id = "analytics_123456789"
 date_shard = "20220531"
 
 table_type = "events_intraday"
-message_type = "CREATE" # "CREATE" or "DELETE"
-dry_run = False  # set to False to Backfill.  Setting to True will not pubish any messages to pubsub, but simply show what would have been published.
+message_type = "CREATE"  # "CREATE" or "DELETE"
+dry_run = True  # Set to False to publish. Setting to True will not publish any messages to Pub/Sub, but simply show what would have been published.
 '''*****************************'''
 '''  Configuration Section End  '''
 '''*****************************'''

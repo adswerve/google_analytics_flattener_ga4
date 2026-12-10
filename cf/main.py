@@ -5,7 +5,6 @@ from google.cloud import bigquery
 from google.cloud import storage
 import re
 import os
-import tempfile
 import logging
 from datetime import datetime
 from http import HTTPStatus
@@ -15,39 +14,106 @@ from google.cloud.exceptions import NotFound
 
 logging.basicConfig(stream=sys.stdout, level=logging.INFO)
 
+GCP_PROJECT_PATTERN = re.compile(
+    r"^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+:[a-z](?:[a-z0-9-]{0,28}[a-z0-9])?|[a-z][a-z0-9-]{4,28}[a-z0-9])$"
+)
+DATASET_PATTERN = re.compile(r"^[A-Za-z0-9_]+$")
+DATE_SHARD_PATTERN = re.compile(r"^20\d{6}$")
+ALLOWED_TABLE_TYPES = frozenset(
+    {"events", "events_intraday", "users", "pseudonymous_users"}
+)
+ALLOWED_FLAT_TABLES = frozenset(
+    {
+        "flat_events",
+        "flat_event_params",
+        "flat_user_properties",
+        "flat_items",
+        "flat_pseudo_users",
+        "flat_pseudo_user_properties",
+        "flat_pseudo_user_audiences",
+        "flat_users",
+        "flat_users_user_properties",
+        "flat_users_user_audiences",
+    }
+)
+
+
+def validate_gcp_project(gcp_project):
+    if not isinstance(gcp_project, str) or not GCP_PROJECT_PATTERN.fullmatch(gcp_project):
+        raise ValueError(f"Invalid GCP project ID: {gcp_project!r}")
+    return gcp_project
+
+
+def validate_dataset(dataset):
+    if not isinstance(dataset, str) or not DATASET_PATTERN.fullmatch(dataset):
+        raise ValueError(f"Invalid BigQuery dataset ID: {dataset!r}")
+    return dataset
+
+
+def validate_table_type(table_type):
+    if not isinstance(table_type, str) or table_type not in ALLOWED_TABLE_TYPES:
+        raise ValueError(f"Invalid table type: {table_type!r}")
+    return table_type
+
+
+def validate_date_shard(date_shard):
+    if not isinstance(date_shard, str) or not DATE_SHARD_PATTERN.fullmatch(date_shard):
+        raise ValueError(f"Invalid date shard: {date_shard!r}")
+    return date_shard
+
+
+def validate_flat_table(flat_table):
+    if not isinstance(flat_table, str) or flat_table not in ALLOWED_FLAT_TABLES:
+        raise ValueError(f"Invalid flat table: {flat_table!r}")
+    return flat_table
+
+
 class InputValidator(object):
     def __init__(self, event):
+        self.gcp_project = None
+        self.dataset = None
+        self.table_type = None
+        self.table_date_shard = None
+        self.config = {}
+        message_payload = None
         try:
             # validate input message
             # extract information from message payload
             message_payload = json.loads(base64.b64decode(event['data']).decode('utf-8'))
             bq_destination_table_path = \
                 message_payload['protoPayload']['resourceName']
-            self.gcp_project, self.dataset,  self.table_type, self.table_date_shard = self.extract_values(bq_destination_table_path)
-        except ValueError as e:
+            self.gcp_project, self.dataset, self.table_type, self.table_date_shard = self.extract_values(bq_destination_table_path)
+        except (ValueError, KeyError, TypeError) as e:
             logging.critical(f"invalid message: {message_payload}")
+            logging.critical(e)
+            return
         try:
             storage_client = storage.Client(project=self.gcp_project)
             bucket = storage_client.bucket(os.environ["CONFIG_BUCKET_NAME"])
             blob = bucket.blob(os.environ["CONFIG_FILENAME"])
-            downloaded_file = os.path.join(tempfile.gettempdir(), "tmp.json")
-            blob.download_to_filename(downloaded_file)
-            with open(downloaded_file, "r") as config_json:
-                self.config = json.load(config_json)
+            self.config = json.loads(blob.download_as_text(encoding="utf-8"))
         except Exception as e:
             logging.critical(f"flattener configuration error: {e}")
 
     def extract_values(self, string):
-        pattern = re.compile(r'projects\/(.*?)\/datasets\/(.*?)\/tables\/(events|pseudonymous_users|users.*?)_(20\d\d\d\d\d\d)$')
-        match = pattern.search(string)
-        if match:
-            project, dataset, table_type, shard = match.groups()
-            return project, dataset, table_type, shard
-        else:
+        if not isinstance(string, str):
             raise ValueError("String format is incorrect")
+        pattern = re.compile(
+            r'^projects/([^/]+)/datasets/([^/]+)/tables/(events_intraday|events|pseudonymous_users|users)_(20\d{6})$'
+        )
+        match = pattern.fullmatch(string)
+        if not match:
+            raise ValueError("String format is incorrect")
+        project, dataset, table_type, shard = match.groups()
+        return (
+            validate_gcp_project(project),
+            validate_dataset(dataset),
+            validate_table_type(table_type),
+            validate_date_shard(shard),
+        )
 
     def valid_dataset(self):
-        return self.dataset in self.config.keys()
+        return self.dataset is not None and self.dataset in self.config.keys()
 
     def flatten_nested_tables(self):
         tables_config = self.config[self.dataset]["tables_to_flatten"]
@@ -55,12 +121,14 @@ class InputValidator(object):
         logging.info(
             f"table type is {self.table_type}")
 
+        tables = []
+
         if self.table_type == "pseudonymous_users":
 
             tables = list(set(tables_config) & set(["pseudo_users",
                                                     "pseudo_user_properties",
                                                     "pseudo_user_audiences"]))
-        elif self.table_type == "events":
+        elif self.table_type in ("events", "events_intraday"):
 
             tables = list(set(tables_config) & set(["events",
                                                     "event_params",
@@ -90,11 +158,11 @@ class GaExportedNestedDataStorage(object):
     def __init__(self, gcp_project, dataset, table_type, date_shard):
 
         # main configurations
-        self.gcp_project = gcp_project
-        self.dataset = dataset
-        self.date_shard = date_shard
+        self.gcp_project = validate_gcp_project(gcp_project)
+        self.dataset = validate_dataset(dataset)
+        self.date_shard = validate_date_shard(date_shard)
         self.date = datetime.strptime(self.date_shard, '%Y%m%d')
-        self.table_type = table_type
+        self.table_type = validate_table_type(table_type)
         self.source_table_type = "'intraday'" if self.source_table_is_intraday() else "'daily'"
 
         if self.table_type == "pseudonymous_users" or self.table_type=="users":
@@ -110,6 +178,7 @@ class GaExportedNestedDataStorage(object):
          https://stackoverflow.com/questions/28731102/bigquery-check-if-table-already-exists
          """
 
+        table_type_param = validate_table_type(table_type_param)
         client = bigquery.Client(project=self.gcp_project)
 
         full_table_path = f"{self.gcp_project}.{self.dataset}.{table_type_param}_{self.date_shard}"
@@ -633,18 +702,7 @@ class GaExportedNestedDataStorage(object):
 
     def get_flat_table_update_query(self, select_statement, flat_table, sharded_output_required=True, partitioned_output_required=False):
 
-        assert flat_table in ["flat_events",
-                              "flat_event_params",
-                              "flat_user_properties",
-                              "flat_items",
-                              "flat_pseudo_users",
-                              "flat_pseudo_user_properties",
-                              "flat_pseudo_user_audiences",
-                              "flat_users",
-                              "flat_users_user_properties",
-                              "flat_users_user_audiences"]
-
-        assert "flat" in flat_table
+        flat_table = validate_flat_table(flat_table)
 
         query = ""
 
@@ -677,17 +735,7 @@ class GaExportedNestedDataStorage(object):
 
     def get_select_statement(self, flat_table):
 
-        assert flat_table in ["flat_events",
-                              "flat_event_params",
-                              "flat_user_properties",
-                              "flat_items",
-                              "flat_pseudo_users",
-                              "flat_pseudo_user_properties",
-                              "flat_pseudo_user_audiences",
-                              "flat_users",
-                              "flat_users_user_properties",
-                              "flat_users_user_audiences"
-                              ]
+        flat_table = validate_flat_table(flat_table)
 
         query = ""
 

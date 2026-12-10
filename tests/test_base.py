@@ -13,17 +13,19 @@ class Context(object):
     def __init__(self):
         self.properties = {}
         # TODO: I put dataset, table_type and date under context env var, but probably they don't really belong here(?)
+        default_project = os.environ.get("GCP_PROJECT_ID", "your-gcp-project-id")
+        default_dataset = os.environ.get("GA4_TEST_DATASET", "analytics_123456789")
         if sys.platform.startswith('linux'):  # if we're on a GitHub CI/CD VM
             self.env = {
                 "deployment": "ga4-flattener-deployment"
-                , "project": "YOUR_GCP_PROJECT_ID"
+                , "project": default_project
                 , "current_time": 1626736965
                 , "project_number": "123456789012"
                 , "username": "analytics-help@adswerve.com"
                 , "name": "resource_name"
                 , "type": "dmt_resource_type.py"
-                , "dataset": 'analytics_222460912'
-                , "dataset_adswerve": "analytics_222460912"
+                , "dataset": default_dataset
+                , "dataset_adswerve": default_dataset
                 , "table_type": 'events'
                 , "table_type_intraday": 'events_intraday'
                 , "date": '20250113'
@@ -36,14 +38,14 @@ class Context(object):
         else:  # if we are testing locally
             self.env = {
                 "deployment": "ga4-flattener-deployment"
-                , "project": "YOUR_GCP_PROJECT_ID"
+                , "project": default_project
                 , "current_time": 1626736965
                 , "project_number": "123456789012"
                 , "username": "analytics-help@adswerve.com"
                 , "name": "resource_name"
                 , "type": "dmt_resource_type.py"
-                , "dataset": 'analytics_222460912'  # specific to your project
-                , "dataset_adswerve": "analytics_222460912"
+                , "dataset": default_dataset  # specific to your project
+                , "dataset_adswerve": default_dataset
                 , "table_type": 'events'
                 , "table_type_intraday": 'events_intraday'
                 , "date": '20250113'

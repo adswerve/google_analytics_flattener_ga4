@@ -1,47 +1,46 @@
-# This workflow will install Python dependencies, run tests and lint with a variety of Python versions
+# This workflow will install Python dependencies, run lint and unit tests on PRs,
+# and run live GCP deployment & integration tests only on protected branch pushes or manual dispatch.
 # For more information see: https://help.github.com/actions/language-and-framework-guides/using-python-with-github-actions
 
 name: Python package
 
-env:
-  GOOGLE_APPLICATION_CREDENTIALS: ${{ secrets.GOOGLE_APPLICATION_CREDENTIALS }}
-  GCP_PROJECT_ID: ${{ secrets.GCP_PROJECT_ID }}
-  DEPLOYMENT_NAME: "ga4-flattener-deployment"
+permissions:
+  contents: read
 
 on:
   push:
     branches: [ staging ]
   pull_request:
     branches: [ master ]
+  workflow_dispatch:
 
 jobs:
-  build:
-
+  lint-and-unit-tests:
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        python-version: [ 3.9 ]
+        python-version: [ "3.11" ]
 
     steps:
-      - uses: actions/checkout@v2
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Set up Python ${{ matrix.python-version }}
-        uses: actions/setup-python@v2
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: ${{ matrix.python-version }}
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          python -m pip install --upgrade setuptools
-          
+          python -m pip install "setuptools<81"
+
           python -m pip install flake8 pytest
-          
+
           pip install -r cf/requirements.txt
           pip install -r cfintraday/requirements.txt
-          
+
           pip install -r cfconfigbuilder/requirements.txt
           pip install -r cfconfigbuilderps/requirements.txt
-          
+
           pip install -r cfintradaysqlview/requirements.txt
           pip install -r tests/requirements-test.txt
       - name: Lint with flake8
@@ -50,37 +49,100 @@ jobs:
           flake8 . --count --select=E9,F63,F7,F82 --show-source --statistics
           # exit-zero treats all errors as warnings. The GitHub editor is 127 chars wide
           flake8 . --count --exit-zero --max-complexity=10 --max-line-length=127 --statistics
-      - name: Reinstall flattener
+      - name: Run offline unit tests
         run: |
+          pytest --verbose \
+            tests/test_generate_config_b.py \
+            tests/test_generate_config_cf.py \
+            tests/test_generate_config_lm.py \
+            tests/test_generate_config_lr.py \
+            tests/test_generate_config_pst.py \
+            tests/test_valid_resource_names.py \
+            tests/test_verify_queries_events.py \
+            tests/test_verify_queries_pseudo_users.py \
+            tests/test_verify_queries_users.py \
+            tests/test_security_validation.py
+
+  integration-deploy-and-test:
+    needs: lint-and-unit-tests
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/staging')
+    environment: staging
+    runs-on: ubuntu-latest
+    env:
+      DEPLOYMENT_NAME: "ga4-flattener-deployment"
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: [ "3.11" ]
+
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install "setuptools<81"
+
+          python -m pip install flake8 pytest
+
+          pip install -r cf/requirements.txt
+          pip install -r cfintraday/requirements.txt
+
+          pip install -r cfconfigbuilder/requirements.txt
+          pip install -r cfconfigbuilderps/requirements.txt
+
+          pip install -r cfintradaysqlview/requirements.txt
+          pip install -r tests/requirements-test.txt
+      - name: Reinstall flattener
+        env:
+          GOOGLE_APPLICATION_CREDENTIALS_JSON: ${{ secrets.GOOGLE_APPLICATION_CREDENTIALS }}
+          GCP_PROJECT_ID: ${{ secrets.GCP_PROJECT_ID }}
+          GA4_FLATTENER_CONFIG_BUCKET: ${{ vars.GA4_FLATTENER_CONFIG_BUCKET }}
+        run: |
+          if [ -z "$GA4_FLATTENER_CONFIG_BUCKET" ]; then
+            echo "ERROR: GA4_FLATTENER_CONFIG_BUCKET variable is not set"
+            exit 1
+          fi
+
           # gcloud
           gcloud -v
-          
+
           # auth
-          echo "$GOOGLE_APPLICATION_CREDENTIALS" > "sandbox/sa.json"         
+          umask 077
+          printf '%s' "$GOOGLE_APPLICATION_CREDENTIALS_JSON" > "sandbox/sa.json"
           gcloud auth activate-service-account --key-file "sandbox/sa.json"
           gcloud config set project "$GCP_PROJECT_ID"
-          
+
           # uninstall
           # remove GCS config file
           # if we cannot delete, continue with the script
           # https://stackoverflow.com/questions/22009364/is-there-a-try-catch-command-in-bash
-          gsutil rm gs://ga4-flattener-deployment-123456789012-adswerve-ga-flat-config/config_datasets.json || echo "ERROR: cannot delete GCS config file"
+          gsutil rm "gs://${GA4_FLATTENER_CONFIG_BUCKET}/config_datasets.json" || echo "ERROR: cannot delete GCS config file"
 
           gcloud deployment-manager deployments list
           gcloud deployment-manager deployments delete "$DEPLOYMENT_NAME" -q || echo "ERROR: cannot delete deployment"
 
           # install
           gcloud deployment-manager deployments create "$DEPLOYMENT_NAME" --config ga_flattener.yaml
-          
+
           # check for the config file
-          gsutil stat gs://ga4-flattener-deployment-123456789012-adswerve-ga-flat-config/config_datasets.json || echo "ERROR: GCS config file not found"
+          gsutil stat "gs://${GA4_FLATTENER_CONFIG_BUCKET}/config_datasets.json" || echo "ERROR: GCS config file not found"
 
       - name: Test with pytest
+        env:
+          GCP_PROJECT_ID: ${{ secrets.GCP_PROJECT_ID }}
         run: |
           # test
           pytest --verbose
       - name: Clean up
+        if: always()
         run: |
-          # clean up
-          shred --iterations=7 "sandbox/sa.json"
-          rm --recursive --force "sandbox/sa.json"
+          # clean up credentials and gcloud state
+          if [ -f "sandbox/sa.json" ]; then
+            shred --iterations=7 "sandbox/sa.json"
+            rm --force "sandbox/sa.json"
+          fi
+          rm --recursive --force "$HOME/.config/gcloud"
