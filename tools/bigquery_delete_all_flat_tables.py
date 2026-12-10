@@ -13,10 +13,10 @@ logging.basicConfig(level=logging.INFO, format='%(levelname)s:%(message)s')
 '''*****************************'''
 ''' Configuration Section Start '''
 '''*****************************'''
-my_project_id = "YOUR_GCP_PROJECT_ID"
-my_dataset_id = 'analytics_251817041'
+my_project_id = "your-gcp-project-id"
+my_dataset_id = 'analytics_123456789'
 table_prefix = "flat_" # will perform the deletion only if the table has the desired prefix
-delete = True
+delete = False  # Set to True to perform deletion
 '''*****************************'''
 '''  Configuration Section End  '''
 '''*****************************'''

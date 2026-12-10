@@ -10,7 +10,7 @@ class TestCFFlattenMethodsUsers(BaseUnitTest):
     c = Context()
 
     ga_source = GaExportedNestedDataStorage(gcp_project=c.env["project"],
-                                            dataset="analytics_222460912",
+                                            dataset="analytics_123456789",
                                             table_type="users",
                                             date_shard="20240920",
                                             )

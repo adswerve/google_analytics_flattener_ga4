@@ -4,15 +4,53 @@ from google.cloud import storage
 from google.cloud import scheduler
 import re
 import os
-import tempfile
 import logging
 import googleapiclient.discovery
 import sys
 
 logging.basicConfig(stream=sys.stdout, level=logging.INFO)
 
+GCP_PROJECT_PATTERN = re.compile(
+    r"^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+:[a-z](?:[a-z0-9-]{0,28}[a-z0-9])?|[a-z][a-z0-9-]{4,28}[a-z0-9])$"
+)
+DATASET_PATTERN = re.compile(r"^[A-Za-z0-9_]+$")
+DATE_SHARD_PATTERN = re.compile(r"^20\d{6}$")
+ALLOWED_TABLE_TYPES = frozenset({"events_intraday"})
+
+
+def validate_gcp_project(gcp_project):
+    if not isinstance(gcp_project, str) or not GCP_PROJECT_PATTERN.fullmatch(gcp_project):
+        raise ValueError(f"Invalid GCP project ID: {gcp_project!r}")
+    return gcp_project
+
+
+def validate_dataset(dataset):
+    if not isinstance(dataset, str) or not DATASET_PATTERN.fullmatch(dataset):
+        raise ValueError(f"Invalid BigQuery dataset ID: {dataset!r}")
+    return dataset
+
+
+def validate_table_type(table_type):
+    if not isinstance(table_type, str) or table_type not in ALLOWED_TABLE_TYPES:
+        raise ValueError(f"Invalid table type: {table_type!r}")
+    return table_type
+
+
+def validate_date_shard(date_shard):
+    if not isinstance(date_shard, str) or not DATE_SHARD_PATTERN.fullmatch(date_shard):
+        raise ValueError(f"Invalid date shard: {date_shard!r}")
+    return date_shard
+
+
 class InputValidatorIntraday(object):
     def __init__(self, event):
+        self.method_name = None
+        self.gcp_project = None
+        self.dataset = None
+        self.table_date_shard = None
+        self.table_name = None
+        self.config = {}
+        message_payload = None
         try:
             message_payload = json.loads(base64.b64decode(event['data']).decode('utf-8'))
             self.method_name = message_payload['protoPayload']["methodName"]
@@ -20,12 +58,13 @@ class InputValidatorIntraday(object):
             if self.method_name == "tableservice.insert":
                 bq_destination_table = \
                     message_payload['protoPayload']['serviceData']["tableInsertResponse"]["resource"]["tableName"]
-                self.gcp_project = bq_destination_table['projectId']
-                self.dataset = bq_destination_table['datasetId']
-                self.table_date_shard = re.search(r'_(20\d\d\d\d\d\d)$', bq_destination_table['tableId']).group(1)
-                self.table_name = re.search(r'(events_intraday)_20\d\d\d\d\d\d$',
-                                            bq_destination_table['tableId']).group(
-                    1)
+                self.gcp_project = validate_gcp_project(bq_destination_table['projectId'])
+                self.dataset = validate_dataset(bq_destination_table['datasetId'])
+                table_match = re.fullmatch(r'(events_intraday)_(20\d{6})', bq_destination_table['tableId'])
+                if not table_match:
+                    raise ValueError(f"Invalid intraday tableId: {bq_destination_table['tableId']!r}")
+                self.table_name = validate_table_type(table_match.group(1))
+                self.table_date_shard = validate_date_shard(table_match.group(2))
 
             elif self.method_name == "tableservice.delete":
                 # we assume that there's only 1 element in the array. It is true, because for each deleted intraday table there will be a separate log
@@ -33,33 +72,37 @@ class InputValidatorIntraday(object):
                 assert len(message_payload['protoPayload'][
                                "authorizationInfo"]) == 1, f"more than 1 element in the log array message_payload['protoPayload']['authorizationInfo']: {message_payload['protoPayload']['authorizationInfo']}"
                 bq_destination_table = message_payload['protoPayload']["authorizationInfo"][0]["resource"]
-                #  https://www.kite.com/python/answers/how-to-get-the-substring-between-two-markers-in-python
 
-                self.gcp_project = re.search(
-                    r'^projects\/(.*?)\/datasets\/analytics_\d\d\d\d\d\d\d\d\d\/tables\/events_intraday_20\d\d\d\d\d\d$',
-                    bq_destination_table).group(1)
+                resource_match = re.fullmatch(
+                    r'^projects/([^/]+)/datasets/([^/]+)/tables/(events_intraday)_(20\d{6})$',
+                    bq_destination_table,
+                )
+                if not resource_match:
+                    raise ValueError(f"Invalid intraday table resource: {bq_destination_table!r}")
 
-                self.dataset = re.search(r'(analytics_\d\d\d\d\d\d\d\d\d)', bq_destination_table).group(1)
-                self.table_date_shard = re.search(r'_(20\d\d\d\d\d\d)$', bq_destination_table).group(1)
-                self.table_name = re.search(r'(events_intraday)_20\d\d\d\d\d\d$', bq_destination_table).group(1)
+                self.gcp_project = validate_gcp_project(resource_match.group(1))
+                self.dataset = validate_dataset(resource_match.group(2))
+                self.table_name = validate_table_type(resource_match.group(3))
+                self.table_date_shard = validate_date_shard(resource_match.group(4))
 
-        except AttributeError or KeyError as e:
+            else:
+                raise ValueError(f"Unsupported methodName: {self.method_name!r}")
+
+        except (AttributeError, KeyError, ValueError, TypeError) as e:
             logging.critical(f"invalid message: {message_payload}")
             logging.critical(e)
+            return
         try:
             storage_client = storage.Client()
             bucket = storage_client.bucket(os.environ["CONFIG_BUCKET_NAME"])
             blob = bucket.blob(os.environ["CONFIG_FILENAME"])
-            downloaded_file = os.path.join(tempfile.gettempdir(), "tmp.json")
-            blob.download_to_filename(downloaded_file)
-            with open(downloaded_file, "r") as config_json:
-                self.config = json.load(config_json)
+            self.config = json.loads(blob.download_as_text(encoding="utf-8"))
         except Exception as e:
             logging.critical(f"flattener configuration error: {e}")
 
     def valid_dataset(self):
         """is the BQ dataset (representing GA4 property) configured for flattening?"""
-        valid = self.dataset in self.config.keys()
+        valid = self.dataset is not None and self.dataset in self.config.keys()
         return valid
 
     def intraday_schedule(self):
@@ -148,10 +191,10 @@ def manage_intraday_schedule(event, context="context"):
             if dataset is configured for intraday flattening:
                 try:
                     create a schedule
-                    # Created Scheduler job: projects/YOUR_GCP_PROJECT_ID/locations/us-west2/jobs/flattening_msg_analytics_222460912_events_intraday_20211021
+                    # Created Scheduler job: projects/your-gcp-project-id/locations/us-west2/jobs/flattening_msg_analytics_123456789_events_intraday_20211021
                 except:
                     critical: already exists
-                    # Error creating a scheduler job projects/YOUR_GCP_PROJECT_ID/locations/us-west2/jobs/flattening_msg_analytics_222460912_events_intraday_20211021: 409 Job projects/YOUR_GCP_PROJECT_ID/locations/us-west2/jobs/flattening_msg_analytics_222460912_events_intraday_20211021 already exists.
+                    # Error creating a scheduler job projects/your-gcp-project-id/locations/us-west2/jobs/flattening_msg_analytics_123456789_events_intraday_20211021: 409 Job projects/your-gcp-project-id/locations/us-west2/jobs/flattening_msg_analytics_123456789_events_intraday_20211021 already exists.
             else:
                 warning: not configured for intraday flattening
 
@@ -160,7 +203,7 @@ def manage_intraday_schedule(event, context="context"):
                 delete the schedule
             except:
                 warning: doesn't exist
-                # Error deleting a scheduler job projects/YOUR_GCP_PROJECT_ID/locations/us-west2/jobs/flattening_msg_analytics_222460912_events_intraday_20211021: 404 Job not found.
+                # Error deleting a scheduler job projects/your-gcp-project-id/locations/us-west2/jobs/flattening_msg_analytics_123456789_events_intraday_20211021: 404 Job not found.
 
     else:
         warning: not configured for any flattening at all
